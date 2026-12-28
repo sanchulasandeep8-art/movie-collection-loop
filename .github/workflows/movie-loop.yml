@@ -2,8 +2,9 @@ name: Movie collection loop
 
 # Runs the same live_loop.py as the PC, in ~5-hour chunks (GitHub free jobs
 # are capped at 6 hours). The loop gates itself internally: daily rounds
-# 5 AM-1 AM IST, one advance-sales pass at 2 AM IST for the next 2 days,
-# idle 1-5 AM. Reports go to the Telegram chat from repo secrets:
+# 5 AM-1 AM IST (a round every ~45 min - the old 30 min-1 hr cadence), one
+# advance-sales pass at 2 AM IST for the next 2 days, idle 1-5 AM. Reports
+# go to the Telegram chat from repo secrets:
 #   TELEGRAM_BOT_TOKEN  (test bot during the 5-day trial)
 #   TELEGRAM_CHAT_ID
 # When the secrets are empty the code falls back to its built-in defaults.
@@ -42,3 +43,4 @@ jobs:
           --seat-threads 70
           --bms-timeout 3600
           --proxy-limit 60
+          --interval 2700
