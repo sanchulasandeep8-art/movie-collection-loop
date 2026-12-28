@@ -230,7 +230,7 @@ def send_doc(path, caption=''):
              '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
              '.json': 'application/json'}.get(ext, 'application/octet-stream')
     with open(path, 'rb') as f:
-        tg('sendDocument', chat_id=cid, caption=caption[:1000],
+        tg('sendDocument', chat_id=cid, caption=caption[:1000], timeout=120,
            files={'document': (os.path.basename(path), f, ctype)})
 
 
