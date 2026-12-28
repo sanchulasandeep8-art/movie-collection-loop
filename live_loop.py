@@ -320,14 +320,21 @@ def run(cmd, cwd, tag, timeout=1800):
         f.write(f'=== {datetime.now(IST):%Y-%m-%d %H:%M:%S} ===\n')
         f.write((out or '')[-20000:])
         f.write(f'\n[exit {rc}]\n')
+    if rc:
+        # echo failure output to stdout so it lands in CI step logs
+        print(f'--- {tag} failed (rc={rc}) - output tail ---')
+        print((out or '')[-3000:])
     return rc
 
 
 def district_round(iso):
-    return run([PY, 'fetch_sessions.py', '--date', iso, '--threads', '3', '--delay', '0.25'],
-               os.path.join(ROOT, 'district'), f'district-fetch-{iso}', timeout=1500) or \
-           run([PY, 'aggregate_district.py', iso], os.path.join(ROOT, 'district'),
-               f'district-agg-{iso}', timeout=300)
+    # always aggregate, even if the fetch timed out (partial sessions still
+    # feed the merged report); generous timeout for throttled datacenter IPs
+    rf = run([PY, 'fetch_sessions.py', '--date', iso, '--threads', '3', '--delay', '0.25'],
+             os.path.join(ROOT, 'district'), f'district-fetch-{iso}', timeout=2400)
+    ra = run([PY, 'aggregate_district.py', iso], os.path.join(ROOT, 'district'),
+             f'district-agg-{iso}', timeout=300)
+    return rf or ra
 
 
 def bms_round(iso, venue_threads=20, seat_threads=35, timeout=2700,
@@ -460,7 +467,9 @@ def do_round(iso, send=True, fresh=True, venue_threads=20, seat_threads=35, bms_
             pass
     # rc=124 (BMS timeout) is already handled above via the resume flag, so
     # don't raise for it - only raise for true failures (other rc values).
-    if rd or (rb and rb != 124):
+    if (rd and rd != 124) or (rb and rb != 124):
+        # rc=124 = timeout, already handled (district: partial data still
+        # aggregated; bms: resume flag) - don't fail the round over it
         raise RuntimeError(f'round {iso}: district rc={rd}, bms rc={rb}')
     rc, csvp, xlsxp = merge_round(iso)
     if rc:
