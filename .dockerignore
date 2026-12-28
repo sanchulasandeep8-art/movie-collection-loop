@@ -1,0 +1,13 @@
+# Keep the Space image small: ship code, not collected data.
+*.jsonl
+*.csv
+*.xlsx
+*.log
+*.flag
+snapshots/
+live-logs/
+__pycache__/
+done-cities-*.json
+done-venues-*.json
+live-loop.lock
+live-loop.stop

@@ -1,0 +1,44 @@
+name: Movie collection loop
+
+# Runs the same live_loop.py as the PC, in ~5-hour chunks (GitHub free jobs
+# are capped at 6 hours). The loop gates itself internally: daily rounds
+# 5 AM-1 AM IST, one advance-sales pass at 2 AM IST for the next 2 days,
+# idle 1-5 AM. Reports go to the Telegram chat from repo secrets:
+#   TELEGRAM_BOT_TOKEN  (test bot during the 5-day trial)
+#   TELEGRAM_CHAT_ID
+# When the secrets are empty the code falls back to its built-in defaults.
+
+on:
+  schedule:
+    - cron: '0 */5 * * *'    # every 5 hours -> back-to-back chunks, 24/7
+  workflow_dispatch:         # manual "Run workflow" button for testing
+
+concurrency:
+  group: movie-loop
+  cancel-in-progress: false  # never overlap two chunks
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300     # 5-hour chunk; the next cron starts the following one
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the loop
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || '6173485555:AAFWKsSV28b7V4iviPsCqylk9jkwT8Chwis' }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '5009256959' }}
+        run: >
+          python live_loop.py
+          --log-file gh-loop.log
+          --venue-threads 40
+          --seat-threads 70
+          --bms-timeout 3600
+          --proxy-limit 60
