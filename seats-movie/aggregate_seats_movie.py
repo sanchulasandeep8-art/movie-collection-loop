@@ -65,6 +65,38 @@ def _norm(s):
     return _re.sub(r'[^a-z0-9]', '', (s or '').lower())
 
 
+def _dedup_venue_cities(rows):
+    """seats.movie lists the same venue under multiple nearby city slugs
+    (e.g. one Kothapeta theatre repeated under 18 towns).  Collapse to one
+    row per (venue, event, session) show and give each venue a single
+    canonical city: the city named inside the venue name when present,
+    else its most frequent city, else the first alphabetically."""
+    seen = {}
+    venue_city = collections.defaultdict(collections.Counter)
+    venue_disp = {}
+    for r in rows:
+        vn = (r.get('venue_name') or '').strip()
+        vkey = _norm(vn)
+        venue_disp.setdefault(vkey, vn)
+        venue_city[vkey][(r.get('city_name') or '').strip()] += 1
+        skey = (vkey, r.get('event_code'), r.get('session_id'))
+        if skey not in seen:
+            seen[skey] = r
+    canon = {}
+    for vkey, cities in venue_city.items():
+        pick = next((cn for cn in cities
+                     if cn and cn.lower() in venue_disp[vkey].lower()), None)
+        if pick is None:
+            pick = min(cities, key=lambda cn: (-cities[cn], cn))
+        canon[vkey] = pick
+    out = []
+    for (vkey, _ev, _ss), r in seen.items():
+        r = dict(r)
+        r['city_name'] = canon.get(vkey) or r.get('city_name')
+        out.append(r)
+    return out
+
+
 def load_revenue(datekey, date_iso):
     """Aggregate BookMyShow + District revenue per film and per film x city.
 
@@ -119,7 +151,7 @@ def _rev_cols(gross, tickets, seats):
 
 
 def main():
-    shows = load(SHOWS)
+    shows = _dedup_venue_cities(load(SHOWS))
     movies = load(MOVIES)
     print(f'show rows: {len(shows)} | movie rows: {len(movies)}')
     if not shows and not movies:
