@@ -636,12 +636,18 @@ def aggregate(date, outdir="."):
     """Join show listing + corrected seat layouts.  Every theatre/movie/state
     that had a show is included; seats_booked and collection are exact
     (status==2 seats x exact area-category price); no averages."""
-    shows = {}
-    for r in load_jsonl(os.path.join(outdir, f"shows-{date}.jsonl")):
-        shows.setdefault((r.get("venueCode"), str(r.get("session"))), r)
-    seats = {}
-    for r in load_jsonl(os.path.join(outdir, f"seats-{date}.jsonl")):
-        seats.setdefault((r.get("venueCode"), str(r.get("session"))), r)
+    def _latest_wins(rows):
+        """Rows accumulate across rounds/fills - newest fetched_at wins."""
+        out = {}
+        for r in rows:
+            k = (r.get("venueCode"), str(r.get("session")))
+            prev = out.get(k)
+            if prev is None or r.get("fetched_at", 0) >= prev.get("fetched_at", 0):
+                out[k] = r
+        return out
+
+    shows = _latest_wins(load_jsonl(os.path.join(outdir, f"shows-{date}.jsonl")))
+    seats = _latest_wins(load_jsonl(os.path.join(outdir, f"seats-{date}.jsonl")))
 
     movies, theatres, states, tmovie = {}, {}, {}, {}
     tier_rows = []
@@ -881,6 +887,9 @@ def main():
                     help="disable public proxy rotation (direct connection)")
     ap.add_argument("--proxy-limit", type=int, default=60,
                     help="max validated public proxies to keep (default 60)")
+    ap.add_argument("--seat-window", type=float, default=4.0,
+                    help="hours: only fetch seat layouts for shows starting within "
+                         "this window (0 = every show)")
     args = ap.parse_args()
     date = args.date
 
@@ -940,10 +949,11 @@ def main():
         if rows:
             with io_lock:
                 for r in rows:
+                    r["fetched_at"] = time.time()
                     shows_fh.write(json.dumps({k: r[k] for k in (
                         "film", "variant", "et", "city", "state", "venue",
                         "venueCode", "date", "time", "session", "price",
-                        "cats")}, ensure_ascii=False) + "\n")
+                        "cats", "fetched_at")}, ensure_ascii=False) + "\n")
                 shows_fh.flush()
         with LOCK:
             STATE["venue_done"] += 1
@@ -998,6 +1008,30 @@ def main():
     to_seat = [cat_by_s.get((r.get("venueCode"), r["session"]), r)
                for r in all_on_disk
                if (r.get("venueCode"), r["session"]) not in existing]
+    # rolling focus window: seat layouts only for shows starting within the
+    # next --seat-window hours (their numbers are the ones actually moving);
+    # the rest keep their last-fetched seats and re-enter the window as
+    # showtime approaches. 0 = fetch every show (old behaviour).
+    if args.seat_window > 0:
+        now_ist = datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)
+        cutoff = now_ist + datetime.timedelta(hours=args.seat_window)
+
+        def _starts_within(r):
+            t = (r.get("time") or "").strip()
+            d = str(r.get("date") or date).strip()
+            if not t:
+                return True                      # unparseable -> fetch anyway
+            for fmt in ("%Y%m%d %I:%M %p", "%Y%m%d %I:%M%p", "%Y%m%d %H:%M"):
+                try:
+                    return datetime.datetime.strptime(f"{d} {t}", fmt) <= cutoff
+                except ValueError:
+                    continue
+            return True                          # unknown format -> fetch
+
+        kept = [r for r in to_seat if _starts_within(r)]
+        log(f"seat window {args.seat_window:g}h: fetching {len(kept)}/{len(to_seat)} "
+            f"shows (rest keep last-fetched seats)")
+        to_seat = kept
     log(f"seat layouts to fetch: {len(to_seat)} (already have {len(existing)})")
 
     # Phase 2: seat layouts
@@ -1026,6 +1060,7 @@ def main():
                     f"429s {STATE['http_429']}, 503s {STATE['http_503']}, {rate:.1f}/s)")
         with io_lock:
             if out and "_err" not in out:
+                out["fetched_at"] = time.time()
                 seats_fh.write(json.dumps(out, ensure_ascii=False) + "\n")
                 seats_fh.flush()
         return out
@@ -1071,6 +1106,7 @@ def main():
                     ok_keys.add(k)
                     round_fails.pop(k, None)
                     with io_lock:
+                        out["fetched_at"] = time.time()
                         seats_fh.write(json.dumps(out, ensure_ascii=False) + "\n")
                         seats_fh.flush()
                 elif out and "_err" in out:

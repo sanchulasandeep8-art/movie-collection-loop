@@ -337,11 +337,17 @@ def district_round(iso):
     return rf or ra
 
 
+# rolling focus window (hours): seat layouts only for shows starting within
+# this window; 0 = fetch seats for every show. (fast_scrape --seat-window)
+SEAT_WINDOW = 4.0
+
+
 def bms_round(iso, venue_threads=20, seat_threads=35, timeout=2700,
               proxies='', no_proxy=False, proxy_limit=60):
     K = iso.replace('-', '')
     cmd = [PY, 'fast_scrape.py', '--date', K, '--venue-threads', str(venue_threads),
-           '--seat-threads', str(seat_threads), '--proxy-limit', str(proxy_limit)]
+           '--seat-threads', str(seat_threads), '--proxy-limit', str(proxy_limit),
+           '--seat-window', str(SEAT_WINDOW)]
     if proxies:
         cmd += ['--proxies', proxies]
     if no_proxy:
