@@ -1,0 +1,39 @@
+name: Debug BMS scrape
+
+# One-shot diagnostic: runs fast_scrape.py directly on a GitHub runner so any
+# crash traceback lands in THIS workflow's step logs (in the main loop,
+# subprocess output is captured to files that vanish with the runner).
+
+on: workflow_dispatch
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run fast_scrape (production thread counts)
+        run: >
+          python fast_scrape.py
+          --date 20261230
+          --venue-threads 40
+          --seat-threads 70
+          --proxy-limit 60
+
+      - name: Show what was produced
+        if: always()
+        run: |
+          ls -la
+          for f in shows-20261230.jsonl seats-20261230.jsonl; do
+            echo "--- $f ---"
+            head -c 500 "$f" 2>/dev/null || echo "(missing)"
+            echo
+          done
