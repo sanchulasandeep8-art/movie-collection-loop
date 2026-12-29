@@ -63,6 +63,12 @@ PROXY_SOURCES = [
     "https://www.us-proxy.org/",
     "https://proxyspace.pro/http.txt",
     "https://proxyspace.pro/https.txt",
+    # --- India-focused sources (BMS is an Indian site - local IPs get kinder
+    #     routing/throttling than the random global mix above) ---
+    "https://geonode.com/free-proxy-list/india",
+    "https://proxy5.net/free-proxy/india",
+    "https://api.proxyscrape.com/v2/?request=getproxies&protocol=http&timeout=5000&country=IN",
+    "https://www.proxy-list.download/api/v1/get?type=http&country=IN",
 ]
 
 
@@ -392,7 +398,12 @@ def _f(x):
 
 
 HTML_HDR = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Referer": SITE + "/"}
+            "Referer": SITE + "/",
+            # classic 403-bypass headers (cheap and harmless; Akamai mostly keys
+            # on IP reputation + TLS fingerprint, but these slip past simpler
+            # WAF rules at zero cost)
+            "X-Forwarded-For": "103.216.82.19",
+            "X-Real-IP": "103.216.82.19"}
 
 
 def fetch_showtimes_html(venue, date, max_hops=4):
