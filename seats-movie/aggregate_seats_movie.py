@@ -67,32 +67,38 @@ def _norm(s):
 
 def _dedup_venue_cities(rows):
     """seats.movie lists the same venue under multiple nearby city slugs
-    (e.g. one Kothapeta theatre repeated under 18 towns).  Collapse to one
-    row per (venue, event, session) show and give each venue a single
-    canonical city: the city named inside the venue name when present,
-    else its most frequent city, else the first alphabetically."""
+    (e.g. one Kothapeta theatre repeated under 18 towns), and the sources
+    spell the same theatre slightly differently ('PVR: X' vs 'PVR X',
+    'Miraj Cinemas : X' vs 'Miraj Cinemas: X').  Collapse to one row per
+    (venue, event, session) show with ONE canonical spelling and ONE
+    canonical city per venue: most common spelling wins; city = the city
+    named inside the venue name when present, else most frequent, else
+    first alphabetically."""
     seen = {}
     venue_city = collections.defaultdict(collections.Counter)
-    venue_disp = {}
+    venue_name = collections.defaultdict(collections.Counter)
     for r in rows:
         vn = (r.get('venue_name') or '').strip()
         vkey = _norm(vn)
-        venue_disp.setdefault(vkey, vn)
+        venue_name[vkey][vn] += 1
         venue_city[vkey][(r.get('city_name') or '').strip()] += 1
         skey = (vkey, r.get('event_code'), r.get('session_id'))
         if skey not in seen:
             seen[skey] = r
-    canon = {}
+    canon_name, canon_city = {}, {}
     for vkey, cities in venue_city.items():
+        name = min(venue_name[vkey], key=lambda s: -venue_name[vkey][s])
+        canon_name[vkey] = name
         pick = next((cn for cn in cities
-                     if cn and cn.lower() in venue_disp[vkey].lower()), None)
+                     if cn and cn.lower() in name.lower()), None)
         if pick is None:
             pick = min(cities, key=lambda cn: (-cities[cn], cn))
-        canon[vkey] = pick
+        canon_city[vkey] = pick
     out = []
     for (vkey, _ev, _ss), r in seen.items():
         r = dict(r)
-        r['city_name'] = canon.get(vkey) or r.get('city_name')
+        r['venue_name'] = canon_name.get(vkey) or r.get('venue_name')
+        r['city_name'] = canon_city.get(vkey) or r.get('city_name')
         out.append(r)
     return out
 
