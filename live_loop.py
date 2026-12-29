@@ -434,7 +434,7 @@ def do_round(iso, send=True, fresh=True, venue_threads=20, seat_threads=35, bms_
     # so only the missing venues/shows are fetched) until coverage is good.
     # This turns a sparse round (e.g. 126 shows) into a full one without a
     # costly re-fetch from zero.
-    MIN_SHOWS, MIN_COVERAGE, MAX_FILL = 12000, 0.90, 6
+    MIN_SHOWS, MIN_COVERAGE, MAX_FILL = 12000, 0.90, 3
     for fill in range(1, MAX_FILL + 1):
         n_shows, n_seats, done, total = bms_coverage(iso)
         cov = (done / total) if total else 0

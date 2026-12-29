@@ -39,8 +39,8 @@ jobs:
         run: >
           python live_loop.py
           --log-file gh-loop.log
-          --venue-threads 40
-          --seat-threads 70
-          --bms-timeout 3600
+          --venue-threads 50
+          --seat-threads 90
+          --bms-timeout 2700
           --proxy-limit 60
           --interval 2700
