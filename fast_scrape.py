@@ -263,30 +263,38 @@ def find_venues(obj):
 
 def fetch_venues():
     cache = "all-venues.json"
-    try:
-        r = requests.get(VENUES_PAGE, proxies=pick_proxy(0), impersonate="chrome", timeout=40)
-        if r.status_code == 200:
-            venues = find_venues(extract_initial_state(r.text))
-            if venues:
-                slim = [{"code": v["VenueCode"], "name": v["VenueName"],
-                         "city": v.get("City", ""), "state": v.get("State", ""),
-                         "region": v.get("RegionCode", ""),
-                         "down": str(v.get("isDown", "")).lower() == "true"}
-                        for v in venues]
-                # the national /cinemas page can be a SUBSET of the full list
-                # gathered from city pages - merge instead of overwriting
-                if os.path.exists(cache):
-                    try:
-                        merged = {v["code"]: v for v in json.load(open(cache, encoding="utf-8"))}
-                        for v in slim:
-                            merged[v["code"]] = v
-                        slim = list(merged.values())
-                    except Exception:
-                        pass
-                json.dump(slim, open(cache, "w", encoding="utf-8"), ensure_ascii=False)
-                return slim
-    except Exception as e:
-        log(f"venue page fetch failed: {e}")
+    # datacenter IPs (CI runners) get throttled harder than home IPs - retry
+    # with growing timeouts, alternating proxy and direct so one bad route
+    # can't sink the whole round
+    for attempt, tmo in enumerate((40, 70, 110)):
+        try:
+            proxies = pick_proxy(attempt) if attempt % 2 == 0 else None
+            r = requests.get(VENUES_PAGE, proxies=proxies, impersonate="chrome", timeout=tmo)
+            if r.status_code == 200:
+                venues = find_venues(extract_initial_state(r.text))
+                if venues:
+                    slim = [{"code": v["VenueCode"], "name": v["VenueName"],
+                             "city": v.get("City", ""), "state": v.get("State", ""),
+                             "region": v.get("RegionCode", ""),
+                             "down": str(v.get("isDown", "")).lower() == "true"}
+                            for v in venues]
+                    # the national /cinemas page can be a SUBSET of the full list
+                    # gathered from city pages - merge instead of overwriting
+                    if os.path.exists(cache):
+                        try:
+                            merged = {v["code"]: v for v in json.load(open(cache, encoding="utf-8"))}
+                            for v in slim:
+                                merged[v["code"]] = v
+                            slim = list(merged.values())
+                        except Exception:
+                            pass
+                    json.dump(slim, open(cache, "w", encoding="utf-8"), ensure_ascii=False)
+                    return slim
+                log(f"venue page 200 but no venues parsed (attempt {attempt + 1})")
+            else:
+                log(f"venue page HTTP {r.status_code} (attempt {attempt + 1})")
+        except Exception as e:
+            log(f"venue page fetch failed (attempt {attempt + 1}): {e}")
     if os.path.exists(cache):
         log(f"using cached venues from {cache}")
         return json.load(open(cache, encoding="utf-8"))
