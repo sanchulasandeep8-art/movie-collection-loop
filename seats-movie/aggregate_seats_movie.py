@@ -82,9 +82,12 @@ def _dedup_venue_cities(rows):
         vkey = _norm(vn)
         venue_name[vkey][vn] += 1
         venue_city[vkey][(r.get('city_name') or '').strip()] += 1
-        skey = (vkey, r.get('event_code'), r.get('session_id'))
-        if skey not in seen:
-            seen[skey] = r
+        # show identity = venue + film + time + screen: the aggregator
+        # re-lists the same show with fresh event/session ids every round,
+        # so ids alone never dedup - last occurrence wins (latest fetch)
+        skey = (vkey, _norm(r.get('title')), (r.get('time') or '').strip(),
+                (r.get('screen_name') or '').strip())
+        seen[skey] = r
     canon_name, canon_city = {}, {}
     for vkey, cities in venue_city.items():
         name = min(venue_name[vkey], key=lambda s: -venue_name[vkey][s])
@@ -95,8 +98,9 @@ def _dedup_venue_cities(rows):
             pick = min(cities, key=lambda cn: (-cities[cn], cn))
         canon_city[vkey] = pick
     out = []
-    for (vkey, _ev, _ss), r in seen.items():
+    for skey, r in seen.items():
         r = dict(r)
+        vkey = skey[0]
         r['venue_name'] = canon_name.get(vkey) or r.get('venue_name')
         r['city_name'] = canon_city.get(vkey) or r.get('city_name')
         out.append(r)
@@ -158,6 +162,18 @@ def _merge_similar_venues(rows):
     return out
 
 
+def _dedup_shows_by_identity(rows):
+    """Final show-level dedup after fuzzy venue merges: two spellings of one
+    theatre can still carry the same show twice. Collapse on
+    (venue, film, time, screen); last occurrence wins (latest fetch)."""
+    seen = {}
+    for r in rows:
+        key = (_norm(r.get('venue_name')), _norm(r.get('title')),
+               (r.get('time') or '').strip(), (r.get('screen_name') or '').strip())
+        seen[key] = r
+    return list(seen.values())
+
+
 def load_revenue(datekey, date_iso):
     """Aggregate BookMyShow + District revenue per film and per film x city.
 
@@ -212,7 +228,8 @@ def _rev_cols(gross, tickets, seats):
 
 
 def main():
-    shows = _merge_similar_venues(_dedup_venue_cities(load(SHOWS)))
+    shows = _dedup_shows_by_identity(
+        _merge_similar_venues(_dedup_venue_cities(load(SHOWS))))
     movies = load(MOVIES)
     print(f'show rows: {len(shows)} | movie rows: {len(movies)}')
     if not shows and not movies:
