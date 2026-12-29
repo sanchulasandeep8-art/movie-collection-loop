@@ -1002,12 +1002,25 @@ def main():
         all_on_disk.append(r)
     # rebuild cats per show from the in-memory rows
     cat_by_s = {(r.get("venueCode"), r["session"]): r for r in all_sessions}
-    existing = set()
+    existing = {}
     for r in load_jsonl(seats_path):
-        existing.add((r.get("venueCode"), r.get("session")))
+        k = (r.get("venueCode"), r.get("session"))
+        prev = existing.get(k)
+        if prev is None or r.get("fetched_at", 0) >= prev:
+            existing[k] = r.get("fetched_at", 0)
+    # Refresh rule: a show whose latest seat data is older than REFRESH_SECS
+    # becomes a candidate again, so live bookings keep flowing in until the
+    # show starts (instead of freezing at the first fetch).
+    REFRESH_SECS = 5400   # 90 min
+    now_ts = time.time()
+
+    def _needs_seat(k):
+        ts = existing.get(k)
+        return ts is None or (now_ts - ts) > REFRESH_SECS
+
     to_seat = [cat_by_s.get((r.get("venueCode"), r["session"]), r)
                for r in all_on_disk
-               if (r.get("venueCode"), r["session"]) not in existing]
+               if _needs_seat((r.get("venueCode"), r.get("session")))]
     # rolling focus window: seat layouts only for shows starting within the
     # next --seat-window hours (their numbers are the ones actually moving);
     # the rest keep their last-fetched seats and re-enter the window as
