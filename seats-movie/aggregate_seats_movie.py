@@ -103,6 +103,61 @@ def _dedup_venue_cities(rows):
     return out
 
 
+def _tokenize(s):
+    import re as _re
+    return set(w for w in _re.split(r'[^a-z0-9]+', (s or '').lower()) if w)
+
+
+def _merge_similar_venues(rows):
+    """Same physical theatre, different name structures across sources
+    ('G3 Bhaskar Talkies, Santhi Nagar, Gudivada' vs 'G3 Bhaskar Talkies:
+    Gudivada').  Greedy merge: venues processed by show count (biggest
+    first); one joins an accepted canonical when token Jaccard >= 0.6 or
+    one name's tokens are a subset of the other's with >= 3 shared.  The
+    group keeps the biggest venue's spelling and one canonical city (the
+    city named inside the canonical name, else most frequent)."""
+    votes = collections.Counter()
+    for r in rows:
+        votes[(r.get('venue_name') or '').strip()] += 1
+    accepted = []          # [(canonical, tokens)]
+    assign = {}
+    for vn in sorted(votes, key=lambda k: (-votes[k], k)):
+        toks = _tokenize(vn)
+        if not toks:
+            assign[vn] = vn
+            continue
+        for can, ctoks in accepted:
+            shared = toks & ctoks
+            if len(shared) / len(toks | ctoks) >= 0.6 or (
+                    (toks <= ctoks or ctoks <= toks) and len(shared) >= 3):
+                assign[vn] = can
+                break
+        else:
+            accepted.append((vn, toks))
+            assign[vn] = vn
+    city_votes = collections.defaultdict(collections.Counter)
+    for r in rows:
+        can = assign.get((r.get('venue_name') or '').strip(),
+                         (r.get('venue_name') or '').strip())
+        city_votes[can][(r.get('city_name') or '').strip()] += 1
+    out = []
+    for r in rows:
+        r = dict(r)
+        vn = (r.get('venue_name') or '').strip()
+        can = assign.get(vn, vn)
+        r['venue_name'] = can
+        cities = city_votes[can]
+        pick = next((cn for cn in cities
+                     if cn and cn.lower() in can.lower()), None)
+        if pick is None and cities:
+            pick = min(cities, key=lambda cn: (-cities[cn], cn))
+        elif pick is None:
+            pick = r.get('city_name')
+        r['city_name'] = pick
+        out.append(r)
+    return out
+
+
 def load_revenue(datekey, date_iso):
     """Aggregate BookMyShow + District revenue per film and per film x city.
 
@@ -157,7 +212,7 @@ def _rev_cols(gross, tickets, seats):
 
 
 def main():
-    shows = _dedup_venue_cities(load(SHOWS))
+    shows = _merge_similar_venues(_dedup_venue_cities(load(SHOWS)))
     movies = load(MOVIES)
     print(f'show rows: {len(shows)} | movie rows: {len(movies)}')
     if not shows and not movies:
